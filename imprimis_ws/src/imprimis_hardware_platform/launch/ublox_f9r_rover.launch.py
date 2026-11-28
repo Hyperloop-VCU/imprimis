@@ -35,8 +35,7 @@ from launch_ros.descriptions import ComposableNode
 NTRIP_HOST = 'truertk.pointonenav.com'
 NTRIP_PORT = 2101
 NTRIP_MOUNTPOINT = 'AUTO'
-NTRIP_USERNAME = 'frvrgfugpj'
-NTRIP_PASSWORD = 'q5j9bkf8g6'
+
 NTRIP_SSL = False              # 2101 is plain NTRIP; Point One's TLS port is 2102
 
 # ---------------------------------------------------------------- topics
