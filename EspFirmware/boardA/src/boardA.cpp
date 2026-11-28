@@ -9,21 +9,17 @@
 #include <FlyskyIBUS.h>
 #include <esp_wifi.h>
 
-#define SERIAL_BUFFER_SIZE 30
-#define SWITCH_READ_PERIOD_MS 100
-#define MANUAL_CONTROL_RATE_MS 30 // for some reason, latency gets WORSE as you lower this. I have no idea why, maybe it's sending faster than board B can process it...?
-
 bool yellowLightOn = false;
 unsigned long yellowLightLastSwitched = millis();
-unsigned long manualSwitchLastRead = millis();
 unsigned long manualCommandLastSent = millis();
-unsigned long autonomousCmdLastSent = millis();
+unsigned long wheelTicksLastSent = millis();
 
 std::atomic<bool> boardBConnected{};
 std::atomic<bool> manualMode{};
 std::atomic<float> leftAngvel{};
 std::atomic<float> rightAngvel{};
-std::atomic<float> rtlatency{};
+std::atomic<int16_t> leftRunningCount{};
+std::atomic<int16_t> rightRunningCount{};
 
 FlyskyIBUS IBUS(Serial2, RX_RC_IBUS, TX_RC_IBUS);
 esp_now_peer_info_t peerInfo;
@@ -43,9 +39,8 @@ void receiveDataCB(const uint8_t * mac, const uint8_t *incomingData, int len)
   // update atomics
   leftAngvel = received_data.currLeftAngvel;
   rightAngvel = received_data.currRightAngvel;
-
-  // update latency
-  //rtlatency = millis() - received_data.timestamp;
+  leftRunningCount += received_data.leftCount;
+  rightRunningCount += received_data.rightCount;
 }
 
 // Send data callback: runs whenever A sends commands/setpoints to B
@@ -77,7 +72,6 @@ void handleROS()
       if (rosBuffer[0] == 's') {
         int valsRead = sscanf(rosBuffer, "s %f %f", &dataToSend.setLeftAngvel, &dataToSend.setRightAngvel);
         if (valsRead == 2) {
-          dataToSend.timestamp = 0; //millis();
           esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
         }
         else {
@@ -89,7 +83,6 @@ void handleROS()
       else if (rosBuffer[0] == 'e') {
         int valsRead = sscanf(rosBuffer, "e %f %f %f %d", &dataToSend.newKp, &dataToSend.newKi, &dataToSend.newKd, &dataToSend.gainChange);
         if (valsRead == 4) {
-          dataToSend.timestamp = 0; //millis();
           esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
         }
         else {
@@ -104,8 +97,7 @@ void handleROS()
       float rightAngvel_tmp = rightAngvel;
       bool boardBConnected_tmp = boardBConnected;
       bool manual_tmp = manualMode;
-      unsigned long latency_tmp = rtlatency;
-      Serial.printf("@%.2f %.2f %d %d %ld\n", leftAngvel_tmp, rightAngvel_tmp, manual_tmp, boardBConnected_tmp, latency_tmp);
+      Serial.printf("@%.2f %.2f %d %d %ld\n", leftAngvel_tmp, rightAngvel_tmp, manual_tmp, boardBConnected_tmp, 0); // 0 is the old rtlatency value
     }
     bufferIndex = 0;
   } 
@@ -124,11 +116,50 @@ void handleROS()
 }
 }
 
+// UBX-ESF-MEAS, 2 measurements: rear-left (8), rear-right (9), relative ticks
+// passing int16_t is OK for dL and dR
+void send_wheel_ticks_to_f9r(HardwareSerial &port, uint32_t timeTag, int32_t leftCount, int32_t rightCount) {
+  // create buffer for the message and fill in the header: sync, class, id, len=16 + checksum
+  uint8_t msg[24] = {0xB5, 0x62, 0x10, 0x02, 16, 0};
+
+  // define helpers
+  auto put32 = [&](int offset, uint32_t value) { 
+    for (int i = 0; i < 4; i++) 
+      msg[offset + i] = value >> (8 * i); 
+  };
+  auto format_tick  = [](int32_t value, uint8_t type) -> uint32_t {
+    uint32_t formatted = (uint32_t)abs(value) & 0x7FFFFF; // bits 0-22: magnitude
+    if (value < 0) formatted |= 1UL << 23;                // bit 23: backward
+    return formatted | ((uint32_t)type << 24);            // bits 24-29: data type
+  };
+
+  // populate message payload
+  put32(6, timeTag);                           // timeTag (ms)
+  msg[10] = 0; msg[11] = 2 << 3;               // flags: numMeas=2 (bits 11-15), no time mark
+  msg[12] = 0; msg[13] = 0;                    // id
+  put32(14, format_tick(leftCount, 8));        // left value
+  put32(18, format_tick(rightCount, 9));       // right value
+  uint8_t a = 0, b = 0;
+
+  // compute and populate checksum
+  for (int i = 2; i < 22; i++) { 
+    a += msg[i]; 
+    b += a; 
+  }
+  msg[22] = a; 
+  msg[23] = b;
+
+  // send message
+  port.write(msg, sizeof(msg));
+}
+
+
 
 void setup() 
 {  
   Serial.begin(SERIAL_BAUD_RATE_A); // PC connection
-  IBUS.begin(); // RC receiver connection
+  IBUS.begin(); // RC receiver connection, uses serial2, baud rate is set by the driver
+  Serial1.begin(F9R_BAUD_RATE_A, SERIAL_8N1, RX_F9R, TX_F9R);
 
   // ESP-NOW
   WiFi.mode(WIFI_STA);
@@ -161,7 +192,7 @@ void loop()
   float manualXInput = (IBUS.getChannel(0) - 1500.0) / 500.0;
   float manualYInput = (IBUS.getChannel(1) - 1500.0) / 500.0;
 
-  // handle status lights
+  // status lights
   if (manualMode) {
     digitalWrite(YELLOW_LIGHT, HIGH);
     yellowLightOn = true;
@@ -177,7 +208,7 @@ void loop()
   handleROS();
 
   // manual control
-  if (manualMode && (millis() - manualCommandLastSent > MANUAL_CONTROL_RATE_MS)) {
+  if (manualMode && (millis() - manualCommandLastSent > MANUAL_CONTROL_PERIOD_MS)) {
     struct AtoBPacket dataToSend{};
     dataToSend.openLoop = 1;
     dataToSend.setLeftAngvel = manualYInput + manualXInput;
@@ -185,4 +216,16 @@ void loop()
     esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
     manualCommandLastSent = millis();
   }
+
+  // send wheel ticks to f9r. If board B doesn't send anything, they'll be zero
+  if (millis() - wheelTicksLastSent > WHEEL_TICK_SEND_PERIOD_MS) {
+    int16_t ltmp = leftRunningCount; // implicit casting is OK
+    int16_t rtmp = rightRunningCount;
+    send_wheel_ticks_to_f9r(Serial1, millis(), ltmp, rtmp);
+    wheelTicksLastSent = millis();
+    //Serial.printf("%+05d %+05d %d\n", ltmp, rtmp, millis() - wheelTicksLastSent);
+    leftRunningCount = 0;
+    rightRunningCount = 0;
+  }
+
 }

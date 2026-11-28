@@ -196,10 +196,8 @@ Visualization Manager:
           Value: false
         lidar_pole:
           Value: false
-        map:
-          Value: false
         odom:
-          Value: false
+          Value: true
         right_wheel:
           Value: false
         top_section:
@@ -212,8 +210,6 @@ Visualization Manager:
       Show Axes: true
       Show Names: true
       Tree:
-        map:
-          {}
         odom:
           base_link:
             base_footprint:
@@ -545,7 +541,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 2.756779909133911
+      Distance: 2.2486391067504883
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -560,10 +556,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 1.3797607421875
+      Pitch: 1.5697963237762451
       Target Frame: odom
       Value: Orbit (rviz_default_plugins)
-      Yaw: 1.0054640769958496
+      Yaw: 3.245469331741333
     Saved: ~
 Window Geometry:
   Displays:
