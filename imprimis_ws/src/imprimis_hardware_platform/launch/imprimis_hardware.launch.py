@@ -57,14 +57,6 @@ def generate_launch_description():
     )
     declared_arguments.append(
         DeclareLaunchArgument(
-            "cold_start",
-            default_value="true",
-            choices=("true", "false"),
-            description="Whether or not to cold-start (reset calibration and nav. data) of the GPS when the driver turns on.",
-        )
-    )
-    declared_arguments.append(
-        DeclareLaunchArgument(
             "use_imu",
             default_value="true",
             choices=("true", "false"),
@@ -84,7 +76,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "use_rtk",
-            default_value="true",
+            default_value="false",
             choices=("true", "false"),
             description="Choose whether to use RTK-enabled GPS.",
         )
@@ -103,12 +95,10 @@ def generate_launch_description():
     lidar_rpm = LaunchConfiguration("lidar_rpm")
     use_lidar = LaunchConfiguration("use_lidar")
     use_gps = LaunchConfiguration("use_gps")
-    cold_start = LaunchConfiguration("cold_start")
     use_imu = LaunchConfiguration("use_imu")
     ui_type = LaunchConfiguration("ui_type")
     use_rtk = LaunchConfiguration("use_rtk")
     use_cams = LaunchConfiguration("use_cams")
-
 
     # Get package directories from the workspace source folder
     # This allows us to pass params files to nodes from SOURCE, not from install, preventing us from needing to rebuild every time we change parameters
@@ -246,18 +236,13 @@ def generate_launch_description():
         condition=IfCondition(use_imu)
     )
 
-    # GPS with fusion
-    gps_launch_include = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('imprimis_hardware_platform'), 'launch', 'ublox_f9r_rover.launch.py'])]),
+    ntrip_launch_include = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('ntrip_client'), 'launch', 'ntrip.launch.py'])]),
         launch_arguments={
-            "use_rtk": use_rtk,
-            "cold_start": cold_start,
-            "start_rosbridge": "false",
-            "log_level": "WARN"
+            'use_rtk': use_rtk,
         }.items(),
         condition=IfCondition(use_gps)
     )
-
 
     # Controller input
     controller_input_launch_include = IncludeLaunchDescription(
@@ -299,7 +284,7 @@ def generate_launch_description():
 
         # Not always
         imu_launch_include,
-        gps_launch_include,
+        ntrip_launch_include,
         velodyne_driver_node,
         velodyne_transform_node,
         controller_input_launch_include,

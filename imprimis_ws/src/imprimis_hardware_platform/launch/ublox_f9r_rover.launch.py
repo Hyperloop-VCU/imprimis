@@ -7,8 +7,6 @@ Starts:
       /gps/fix -> GGA uplink to the caster (AUTO mountpoint picks a base from it)
       caster RTCM -> /ntrip_client/rtcm (rtcm_msgs/Message) -> ublox_dgnss -> receiver
   * rosbridge_server websocket (only when start_rosbridge:=true) for the GPS panel
-  * a GNSS cold start (only when cold_start:=true), once the driver has
-    configured the receiver
 
 Receiver configuration policy: the driver only writes CFG keys that are given
 here as parameters (PARAM_USER); every other key is read back from the device
@@ -22,13 +20,10 @@ Usage:
   ros2 launch ublox_f9r_rover.launch.py                 # with RTK corrections
   ros2 launch ublox_f9r_rover.launch.py use_rtk:=false  # standalone GNSS
   ros2 launch ublox_f9r_rover.launch.py start_rosbridge:=true  # + websocket on 9091
-  ros2 launch ublox_f9r_rover.launch.py cold_start:=true       # discard ephemeris etc. first
 """
 import launch
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
-                            RegisterEventHandler)
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.event_handlers import OnProcessIO
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
 from launch_ros.actions import ComposableNodeContainer, Node
@@ -66,31 +61,6 @@ UBX_MSGOUT = {
     'CFG_MSGOUT_UBX_RXM_RTCM_USB': 1,      # each RTCM message the receiver accepts (corrections flowing)
 }
 
-# ---------------------------------------------------------------- cold start
-# UBX-CFG-RST with navBbrMask 0xFFFF (the driver's cold_start service).
-# reset_type 2 = controlled software reset, GNSS only: the GNSS engine
-# restarts with no ephemeris/almanac/position/time, but the chip and its USB
-# link stay up and the RAM configuration (the UBX_MSGOUT rates above) is kept.
-COLD_START_SERVICE = '/ublox_dgnss/cold_start'
-COLD_START_RESET_TYPE = 2
-# The driver creates the service before it opens the receiver, and a reset
-# sent then goes nowhere, so the call waits for this INFO line, which the
-# driver logs once it has written the parameters above to the receiver.
-DRIVER_READY_TEXT = 'user parameters to device'
-
-
-def once_on_output(target, text, actions):
-  """Run actions the first time target prints text (stdout or stderr)."""
-  fired = [False]
-
-  def on_output(event):
-    if fired[0] or text not in event.text.decode(errors='replace'):
-      return None
-    fired[0] = True      # not again when the driver re-configures after a USB hotplug
-    return actions
-
-  return OnProcessIO(target_action=target, on_stdout=on_output, on_stderr=on_output)
-
 
 def generate_launch_description():
   """Generate launch description for the ZED-F9R rover."""
@@ -119,11 +89,6 @@ def generate_launch_description():
   start_rosbridge_arg = DeclareLaunchArgument(
     'start_rosbridge', default_value=TextSubstitution(text='false'),
     description='Start rosbridge_server (websocket) for the GPS panel'
-  )
-  cold_start_arg = DeclareLaunchArgument(
-    'cold_start', default_value=TextSubstitution(text='false'),
-    description='Cold-start the receiver GNSS once the driver has configured it '
-                '(needs log_level INFO or lower: it waits for a driver INFO line)'
   )
   rosbridge_port_arg = DeclareLaunchArgument(
     'rosbridge_port', default_value=TextSubstitution(text='9091'),
@@ -214,18 +179,6 @@ def generate_launch_description():
     condition=IfCondition(LaunchConfiguration('start_rosbridge')),
   )
 
-  cold_start = RegisterEventHandler(
-    once_on_output(gnss_container, DRIVER_READY_TEXT, [
-      ExecuteProcess(
-        name='gnss_cold_start',
-        cmd=['ros2', 'service', 'call', COLD_START_SERVICE, 'ublox_ubx_interfaces/srv/ColdStart',
-             '{reset_type: %d}' % COLD_START_RESET_TYPE],
-        output='screen',
-      ),
-    ]),
-    condition=IfCondition(LaunchConfiguration('cold_start')),
-  )
-
   return launch.LaunchDescription([
     use_rtk_arg,
     frame_id_arg,
@@ -233,10 +186,7 @@ def generate_launch_description():
     log_level_arg,
     start_rosbridge_arg,
     rosbridge_port_arg,
-    cold_start_arg,
     gnss_container,
     ntrip_client,
     rosbridge,
-    cold_start,
   ])
-
