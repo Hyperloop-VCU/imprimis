@@ -1,15 +1,21 @@
 # Navsat transform, processes /gps/fix into usable cartesian coordinates
 # Only runs when using GPS-based global localization (map_type:=gps)
+#
+# The map frame keeps the VectorNav's arbitrary yaw. The datum rotation between UTM and the map comes from one
+# true-north heading: the ZED-F9R's head_veh, published as an ENU yaw on /gps/absolute_heading_imu by
+# gps_heading_gate once begin_heading is called. The datum is set from the first heading after that, together
+# with the latest GPS fix and odometry, and fixed for the rest of the run. In simulation the launch file sets
+# use_odometry_yaw back to true, since there is no F9R.
 navsat_transform_node:
   ros__parameters:
     frequency: 30.0
     delay: 1.0
-    magnetic_declination_radians: 0.00 # -0.1745 # -10 degrees for Richmond
+    # Both 0: the F9R heading is already true north and already an ENU yaw. A magnetic declination
+    # (about -10 degrees in Richmond) applies only to a magnetometer heading.
+    magnetic_declination_radians: 0.0
     yaw_offset: 0.0
     zero_altitude: true
     broadcast_utm_transform: false
     publish_filtered_gps: false
-    use_odometry_yaw: true
-    wait_for_datum: true
-
-
+    use_odometry_yaw: false
+    wait_for_datum: false

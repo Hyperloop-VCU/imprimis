@@ -58,7 +58,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "cold_start",
-            default_value="true",
+            default_value="false",
             choices=("true", "false"),
             description="Whether or not to cold-start (reset calibration and nav. data) of the GPS when the driver turns on.",
         )
