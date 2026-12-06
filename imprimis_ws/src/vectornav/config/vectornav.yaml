@@ -43,6 +43,10 @@ vectornav:
     baud: 921600
     adjust_ros_timestamp: True
     reconnect_ms: 500
+    # Seconds to hold still for the filter's gyro bias estimate to settle before
+    # checking it / zeroing the heading. Only used when calibrate_bias or set_zero
+    # is true (set from launch).
+    startup_settle_s: 5.0
     # Reference vnproglib-1.2.0.0 headers for enum definitions
     # Async Output Type (ASCII)
     # leave this at zero to select binary format

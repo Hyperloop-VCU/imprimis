@@ -243,6 +243,10 @@ def generate_launch_description():
     # IMU driver, after a delay
     imu_launch_include = IncludeLaunchDescription(
         PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('vectornav'), 'launch', 'vectornav.launch.py'])]),
+        launch_arguments={
+            "calibrate_bias": "true",
+            "set_zero": "true"
+        }.items(),
         condition=IfCondition(use_imu)
     )
 

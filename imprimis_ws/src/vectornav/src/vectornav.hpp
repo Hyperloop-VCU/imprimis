@@ -10,6 +10,7 @@
 #ifndef VECTORNAV__VECTORNAV_HPP_
 #define VECTORNAV__VECTORNAV_HPP_
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -45,6 +46,9 @@ namespace vectornav {
     void reconnect_timer();
     bool configure_sensor();
     bool connect(const std::string port, const int baud);
+    void disable_async_output();
+    void clear_startup_gyro_bias();
+    void startup_sequence();
     rclcpp::Time getTimeStamp(vn::sensors::CompositeData & data);
     static void ErrorPacketReceivedHandler(
       void * nodeptr, vn::protocol::uart::Packet & errorPacket, size_t packetStartRunningIndex);
@@ -133,7 +137,14 @@ namespace vectornav {
     /// ROS header time stamp adjustments
     double averageTimeDifference_{0};
     bool adjustROSTimeStamp_{false};
-  
+
+    /// Startup sequence (gyro bias, zero heading) run before any topic output
+    bool calibrateBias_{false};
+    bool setZero_{false};
+    bool startupDone_{false};
+    /// Packets are dropped, not published, until this is set
+    std::atomic<bool> outputEnabled_{false};
+
     // Subscriptions
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_vel_aiding_;
 

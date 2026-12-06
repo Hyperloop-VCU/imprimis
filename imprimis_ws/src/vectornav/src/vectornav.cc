@@ -8,10 +8,12 @@
  */
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <queue>
 #include <string>
+#include <thread>
 
 #if __linux__ || __CYGWIN__
 #include <fcntl.h>
@@ -56,6 +58,12 @@ Vectornav::Vectornav(const rclcpp::NodeOptions & options) : Node("vectornav", op
 
   // Flag to adjust ROS time stamps
   adjustROSTimeStamp_ = declare_parameter<bool>("adjust_ros_timestamp", false);
+
+  // Startup sequence, run before any topics are published (see startup_sequence())
+  calibrateBias_ = declare_parameter<bool>("calibrate_bias", false);
+  setZero_ = declare_parameter<bool>("set_zero", false);
+  // Time to hold still before saving the gyro bias, and before zeroing the heading
+  declare_parameter<double>("startup_settle_s", 5.0);
 
   // Async Output Type (ASCII)
   // 5.2.7
@@ -572,7 +580,184 @@ bool Vectornav::connect(const std::string port, const int baud)
   RCLCPP_INFO(get_logger(), "Serial Number : %d", sn);
   RCLCPP_INFO(get_logger(), "User Tag : \"%s\"", ut.c_str());
 
-  return configure_sensor();
+  // Only on the first connection, not when the reconnect timer reconnects
+  if (!startupDone_) {
+    startupDone_ = true;
+    clear_startup_gyro_bias();
+    if (calibrateBias_ || setZero_) {
+      startup_sequence();
+    }
+  }
+
+  if (!configure_sensor()) {
+    return false;
+  }
+
+  if (!outputEnabled_) {
+    RCLCPP_INFO(get_logger(), "\n\n\nVectorNav output enabled, publishing topics\n\n\n");
+  }
+  outputEnabled_ = true;
+  return true;
+}
+
+/**
+   * Turns off all async output (ASCII and the three binary output registers)
+   */
+void Vectornav::disable_async_output()
+{
+  vs_->writeAsyncDataOutputType(vn::protocol::uart::AsciiAsync::VNOFF);
+  vn::sensors::BinaryOutputRegister configAsyncOff;
+  configAsyncOff.asyncMode = vn::protocol::uart::AsyncMode::ASYNCMODE_NONE;
+  vs_->writeBinaryOutput1(configAsyncOff);
+  vs_->writeBinaryOutput2(configAsyncOff);
+  vs_->writeBinaryOutput3(configAsyncOff);
+}
+
+/**
+   * Clears the filter startup gyro bias (register 43) if it is non-zero.
+   *
+   * On this VN-100 (firmware 2.0.0.0), any non-zero value there, even a correct
+   * bias saved with Set Gyro Bias + Write Settings, makes the filter start with its
+   * gyro bias pinned at 10 deg/s per axis after a reset or power-on, and the
+   * attitude diverges within seconds. With it at zero, the filter estimates the
+   * bias on its own. Clearing it takes a Write Settings and a reset.
+   */
+void Vectornav::clear_startup_gyro_bias()
+{
+  try {
+    const auto bias = vs_->readFilterStartupGyroBias();
+    if (bias.x == 0.0f && bias.y == 0.0f && bias.z == 0.0f) {
+      return;
+    }
+
+    RCLCPP_WARN(
+      get_logger(),
+      "\n\n\nStartup gyro bias register is non-zero (%f, %f, %f) rad/s, which makes the "
+      "VN-100 filter diverge. Clearing it and resetting the sensor...\n\n\n",
+      bias.x, bias.y, bias.z);
+
+    // Output off, so Write Settings doesn't save it on
+    disable_async_output();
+    vs_->writeFilterStartupGyroBias(vn::math::vec3f(0.0f, 0.0f, 0.0f));
+    vs_->writeSettings();
+    vs_->reset();
+
+    // Wait for the sensor to come back up after the reset
+    bool back = false;
+    for (int i = 0; i < 20 && !back; i++) {
+      std::this_thread::sleep_for(500ms);
+      try {
+        back = vs_->verifySensorConnectivity();
+      } catch (...) {
+        // Still booting
+      }
+    }
+    if (back) {
+      RCLCPP_INFO(get_logger(), "\n\n\nStartup gyro bias cleared and sensor reset\n\n\n");
+    } else {
+      RCLCPP_ERROR(
+        get_logger(), "\n\n\nSensor did not respond after clearing the startup gyro bias\n\n\n");
+    }
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR_STREAM(
+      get_logger(), "\n\n\nFailed to clear the startup gyro bias: " << e.what() << "\n\n\n");
+  }
+}
+
+/**
+   * Runs the requested startup steps with all sensor output off:
+   *   1. calibrate_bias: hold still for the settle time while the filter estimates
+   *      the gyro bias, then check it converged: the bias-compensated rate
+   *      (register 27) should be near zero. Nothing is written to the sensor;
+   *      see clear_startup_gyro_bias() for why Set Gyro Bias isn't used.
+   *   2. set_zero: tare. On this VN-100 that zeros only yaw.
+   * A failed step is logged and skipped; output is enabled afterwards regardless.
+   */
+void Vectornav::startup_sequence()
+{
+  const auto settle = std::chrono::duration<double>(get_parameter("startup_settle_s").as_double());
+  // A converged filter leaves a few hundredths of a deg/s; a diverged one, ~10 deg/s
+  const double maxStillRate_dps = 0.5;
+
+  RCLCPP_INFO(
+    get_logger(),
+    "\n\n\nVectorNav startup sequence (calibrate_bias: %s, set_zero: %s). Topics are held "
+    "until it finishes. KEEP THE ROBOT STILL!\n\n\n",
+    calibrateBias_ ? "true" : "false", setZero_ ? "true" : "false");
+
+  try {
+    disable_async_output();
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR_STREAM(get_logger(), "Failed to disable async output. error: " << e.what());
+  }
+
+  // 1. Gyro bias
+  if (calibrateBias_) {
+    RCLCPP_INFO(
+      get_logger(), "\n\n\nStep 1: settling %.1f s while the filter estimates gyro bias...\n\n\n",
+      settle.count());
+    std::this_thread::sleep_for(settle);
+    try {
+      // Average over ~1 s: raw gyro (register 54) and bias-compensated gyro (register 27)
+      const int samples = 20;
+      vn::math::vec3f raw(0.0f, 0.0f, 0.0f);
+      vn::math::vec3f comp(0.0f, 0.0f, 0.0f);
+      for (int i = 0; i < samples; i++) {
+        raw = raw + vs_->readImuMeasurements().gyro;
+        comp = comp + vs_->readYawPitchRollMagneticAccelerationAndAngularRates().gyro;
+        std::this_thread::sleep_for(50ms);
+      }
+      raw = raw.div(samples);
+      comp = comp.div(samples);
+      const vn::math::vec3f bias = raw - comp;
+      const double r2d = 180.0 / M_PI;
+
+      if (
+        std::fabs(comp.x * r2d) < maxStillRate_dps && std::fabs(comp.y * r2d) < maxStillRate_dps &&
+        std::fabs(comp.z * r2d) < maxStillRate_dps) {
+        RCLCPP_INFO(
+          get_logger(),
+          "\n\n\nStep 1 done: gyro bias estimate (%.3f, %.3f, %.3f) deg/s, rate while still "
+          "(%.3f, %.3f, %.3f) deg/s\n\n\n",
+          bias.x * r2d, bias.y * r2d, bias.z * r2d, comp.x * r2d, comp.y * r2d, comp.z * r2d);
+      } else {
+        RCLCPP_ERROR(
+          get_logger(),
+          "\n\n\nStep 1 FAILED: filter has not converged. Rate while still (%.3f, %.3f, %.3f) "
+          "deg/s, bias estimate (%.3f, %.3f, %.3f) deg/s. Was the robot moving?\n\n\n",
+          comp.x * r2d, comp.y * r2d, comp.z * r2d, bias.x * r2d, bias.y * r2d, bias.z * r2d);
+      }
+    } catch (const std::exception & e) {
+      RCLCPP_ERROR_STREAM(get_logger(), "\n\n\nStep 1 FAILED: " << e.what() << "\n\n\n");
+    }
+  }
+
+  // 2. Zero heading
+  if (setZero_) {
+    // Step 1 already held still for the settle time
+    if (!calibrateBias_) {
+      RCLCPP_INFO(
+        get_logger(), "\n\n\nStep 2: settling %.1f s, then zeroing heading (tare)...\n\n\n",
+        settle.count());
+      std::this_thread::sleep_for(settle);
+    } else {
+      RCLCPP_INFO(get_logger(), "\n\n\nStep 2: zeroing heading (tare)...\n\n\n");
+    }
+    try {
+      const auto before = vs_->readYawPitchRoll();
+      vs_->tare();
+      // The attitude register lags the tare slightly
+      std::this_thread::sleep_for(100ms);
+      const auto after = vs_->readYawPitchRoll();
+      RCLCPP_INFO(
+        get_logger(),
+        "\n\n\nStep 2 done: heading zeroed. yaw/pitch/roll before (%.2f, %.2f, %.2f) deg, "
+        "after (%.2f, %.2f, %.2f) deg\n\n\n",
+        before.x, before.y, before.z, after.x, after.y, after.z);
+    } catch (const std::exception & e) {
+      RCLCPP_ERROR_STREAM(get_logger(), "\n\n\nStep 2 FAILED: " << e.what() << "\n\n\n");
+    }
+  }
 }
 
 /**
@@ -740,6 +925,11 @@ void Vectornav::AsyncPacketReceivedHandler(
 
   // Verify that this packet is a binary output message
   if (asyncPacket.type() != vn::protocol::uart::Packet::TYPE_BINARY) {
+    return;
+  }
+
+  // Hold all topics until the startup sequence is done
+  if (!node->outputEnabled_) {
     return;
   }
 
