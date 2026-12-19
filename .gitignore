@@ -18,6 +18,7 @@ imprimis_ws/src/ntrip_client/ntrip_client/login_params.py
 imprimis_ws/src/Lattice_Generator/lattice_venv
 RealBags/
 claude_tools/
+lattice_venv/
 
 # Lane harness (imprimis_perception/lane_iterations/README.md): raw replay output and harness scratch output stay
 # local; the figures, CSV summaries and PDFs that the reports cite are committed.
