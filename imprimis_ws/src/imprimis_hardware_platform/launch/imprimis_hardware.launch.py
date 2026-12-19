@@ -34,7 +34,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "lidar_rpm",
-            default_value="600.0",
+            default_value="300.0",
             choices=("300.0", "600.0", "1200.0"),
             description="Velodyne LIDAR RPM. Keep at 600.0"
         )
@@ -53,6 +53,14 @@ def generate_launch_description():
             default_value="true",
             choices=("true", "false"),
             description="Whether or not to start up the GPS driver.",
+        )
+    )
+    declared_arguments.append(
+        DeclareLaunchArgument(
+            "cold_start",
+            default_value="false",
+            choices=("true", "false"),
+            description="Whether or not to cold-start (reset calibration and nav. data) of the GPS when the driver turns on.",
         )
     )
     declared_arguments.append(
@@ -76,7 +84,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "use_rtk",
-            default_value="false",
+            default_value="true",
             choices=("true", "false"),
             description="Choose whether to use RTK-enabled GPS.",
         )
@@ -95,10 +103,12 @@ def generate_launch_description():
     lidar_rpm = LaunchConfiguration("lidar_rpm")
     use_lidar = LaunchConfiguration("use_lidar")
     use_gps = LaunchConfiguration("use_gps")
+    cold_start = LaunchConfiguration("cold_start")
     use_imu = LaunchConfiguration("use_imu")
     ui_type = LaunchConfiguration("ui_type")
     use_rtk = LaunchConfiguration("use_rtk")
     use_cams = LaunchConfiguration("use_cams")
+
 
     # Get package directories from the workspace source folder
     # This allows us to pass params files to nodes from SOURCE, not from install, preventing us from needing to rebuild every time we change parameters
@@ -214,6 +224,8 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('realsense2_camera'), 'launch', 'rs_launch.py'])]),
                 launch_arguments={
                     'pointcloud.enable': 'true',
+                    'rgb_camera.color_profile': '1280,720,15',
+                    'depth_module.depth_profile': '848,480,15',
                     #'diagnostics_period': '1.0',
                     #'log_level': 'error',
                     #'camera_namespace': 'cameras',
@@ -229,43 +241,27 @@ def generate_launch_description():
     )
     
     # IMU driver, after a delay
-    imu_driver = TimerAction(
-        period = 2.0,
-        actions = [
-            Node(
-                package="umx_driver",
-                executable="um7_driver",
-                parameters=[{"port": "/dev/ttyUSB1"}],
-                arguments=["--ros-args", "--log-level", "warn"]
-            )
-        ],
-        condition=IfCondition(use_imu)
-    )
-
-    # Calibrate IMU after a delay
-    imu_calibrator = TimerAction(
-        period=3.0,
-        actions=[
-            ExecuteProcess(
-                    cmd=[
-                        'ros2', 'service', 'call',
-                        '/imu/reset',
-                        'umx_driver/srv/Um7Reset',
-                        '{zero_gyros: true, reset_ekf: true, set_mag_ref: true}'
-                    ],
-                    output='screen'
-                )
-        ],
-        condition=IfCondition(use_imu)
-    )
-
-    ntrip_launch_include = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('ntrip_client'), 'launch', 'ntrip.launch.py'])]),
+    imu_launch_include = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('vectornav'), 'launch', 'vectornav.launch.py'])]),
         launch_arguments={
-            'use_rtk': use_rtk,
+            "calibrate_bias": "true",
+            "set_zero": "true"
+        }.items(),
+        condition=IfCondition(use_imu)
+    )
+
+    # GPS with fusion
+    gps_launch_include = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('imprimis_hardware_platform'), 'launch', 'ublox_f9r_rover.launch.py'])]),
+        launch_arguments={
+            "use_rtk": use_rtk,
+            "cold_start": cold_start,
+            "start_rosbridge": "false",
+            "log_level": "WARN"
         }.items(),
         condition=IfCondition(use_gps)
     )
+
 
     # Controller input
     controller_input_launch_include = IncludeLaunchDescription(
@@ -306,9 +302,8 @@ def generate_launch_description():
         gpio_controller_spawner,
 
         # Not always
-        imu_driver,
-        imu_calibrator,
-        ntrip_launch_include,
+        imu_launch_include,
+        gps_launch_include,
         velodyne_driver_node,
         velodyne_transform_node,
         controller_input_launch_include,

@@ -7,6 +7,7 @@
 #include <atomic>
 #include "../../common/config.h"
 #include <FlyskyIBUS.h>
+#include <esp_wifi.h>
 
 #define SERIAL_BUFFER_SIZE 30
 #define SWITCH_READ_PERIOD_MS 100
@@ -16,12 +17,13 @@ bool yellowLightOn = false;
 unsigned long yellowLightLastSwitched = millis();
 unsigned long manualSwitchLastRead = millis();
 unsigned long manualCommandLastSent = millis();
-//unsigned long rosDataLastSent = millis();
+unsigned long autonomousCmdLastSent = millis();
 
 std::atomic<bool> boardBConnected{};
 std::atomic<bool> manualMode{};
 std::atomic<float> leftAngvel{};
 std::atomic<float> rightAngvel{};
+std::atomic<float> rtlatency{};
 
 FlyskyIBUS IBUS(Serial2, RX_RC_IBUS, TX_RC_IBUS);
 esp_now_peer_info_t peerInfo;
@@ -41,6 +43,9 @@ void receiveDataCB(const uint8_t * mac, const uint8_t *incomingData, int len)
   // update atomics
   leftAngvel = received_data.currLeftAngvel;
   rightAngvel = received_data.currRightAngvel;
+
+  // update latency
+  //rtlatency = millis() - received_data.timestamp;
 }
 
 // Send data callback: runs whenever A sends commands/setpoints to B
@@ -61,25 +66,48 @@ void handleROS()
     
   // message finished
   if (inChar == '\n') {
+
+    // autonomous mode
     if (!manualMode) {
       struct AtoBPacket dataToSend{};
       dataToSend.openLoop = 0;
       dataToSend.ignorePacket = false;
-      int valsRead = sscanf(rosBuffer, "s %f %f", &dataToSend.setLeftAngvel, &dataToSend.setRightAngvel);
-      if (valsRead == 2) {
-        esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
+
+      // setpoint command
+      if (rosBuffer[0] == 's') {
+        int valsRead = sscanf(rosBuffer, "s %f %f", &dataToSend.setLeftAngvel, &dataToSend.setRightAngvel);
+        if (valsRead == 2) {
+          dataToSend.timestamp = 0; //millis();
+          esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
+        }
+        else {
+          // handle failed read
+        }
       }
-      else {
-        // TODO do something if the read command isn't valid
+
+      // pid gain command
+      else if (rosBuffer[0] == 'e') {
+        int valsRead = sscanf(rosBuffer, "e %f %f %f %d", &dataToSend.newKp, &dataToSend.newKi, &dataToSend.newKd, &dataToSend.gainChange);
+        if (valsRead == 4) {
+          dataToSend.timestamp = 0; //millis();
+          esp_now_send(B_MAC, (uint8_t*)&dataToSend, sizeof(AtoBPacket));
+        }
+        else {
+          // handle failed read
+        }
       }
     }
-    float leftAngvel_tmp = leftAngvel;
-    float rightAngvel_tmp = rightAngvel;
-    bool boardBConnected_tmp = boardBConnected;
-    bool manual_tmp = manualMode;
-    Serial.printf("@%.2f %.2f %d %d\n", leftAngvel_tmp, rightAngvel_tmp, manual_tmp, boardBConnected_tmp);
+
+    // get data command: works in both manual and autonomous mode
+    if (rosBuffer[0] == 'g') {
+      float leftAngvel_tmp = leftAngvel;
+      float rightAngvel_tmp = rightAngvel;
+      bool boardBConnected_tmp = boardBConnected;
+      bool manual_tmp = manualMode;
+      unsigned long latency_tmp = rtlatency;
+      Serial.printf("@%.2f %.2f %d %d %ld\n", leftAngvel_tmp, rightAngvel_tmp, manual_tmp, boardBConnected_tmp, latency_tmp);
+    }
     bufferIndex = 0;
-    //rosDataLastSent = millis();
   } 
 
   // message in-progress
@@ -91,7 +119,6 @@ void handleROS()
   // message still in-progress but we overflowed the buffer. this should never happen
   else {
     bufferIndex = 0;
-
   }
 
 }
@@ -105,6 +132,9 @@ void setup()
 
   // ESP-NOW
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  esp_wifi_set_channel(11, WIFI_SECOND_CHAN_NONE);
+  esp_wifi_set_max_tx_power(84);
   esp_now_init();
   memcpy(peerInfo.peer_addr, B_MAC, 6);
   peerInfo.channel = 0;  

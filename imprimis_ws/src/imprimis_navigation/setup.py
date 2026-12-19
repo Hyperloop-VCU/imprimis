@@ -34,7 +34,8 @@ setup(
         'console_scripts': [
             'map_goal_to_odom = imprimis_navigation.map_goal_to_odom:main',
             'speed_governor = imprimis_navigation.speed_governor:main',
-            'sim_control_gui = imprimis_navigation.sim_control_gui:main'
+            'sim_control_gui = imprimis_navigation.sim_control_gui:main',
+            'gps_heading_gate = imprimis_navigation.gps_heading_gate:main'
         ],
     },
 )

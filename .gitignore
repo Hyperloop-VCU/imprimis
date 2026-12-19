@@ -28,3 +28,8 @@ imprimis_ws/src/imprimis_perception/lane_iterations/*/Replays/*
 !imprimis_ws/src/imprimis_perception/lane_iterations/*/Replays/*.csv
 !imprimis_ws/src/imprimis_perception/lane_iterations/*/Replays/*.pdf
 imprimis_ws/src/imprimis_perception/harness/out/
+viz/
+localization_test/
+bad_gps/
+bad_gps_bags/
+lattice_venv/

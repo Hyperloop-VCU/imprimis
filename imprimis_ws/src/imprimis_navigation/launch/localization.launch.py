@@ -199,16 +199,28 @@ def generate_launch_description():
     # GPS-based map frame
     navsat_transform_config = PathJoinSubstitution([nav_config_src_dir, "navsat_transform.yaml"])
     global_ekf_config = PathJoinSubstitution([nav_config_src_dir, "Global_EKF.yaml"])
+    # On the real robot the datum heading is the F9R's true-north heading, which the gate holds back until
+    # begin_heading is called. The simulator has no UBX topics, so it keeps taking the heading from odometry.
     navsat_transform = RegisterEventHandler(OnProcessExit(
         target_action=wait_for_odom_tf,
         on_exit=[Node(
             package="robot_localization",
             executable="navsat_transform_node",
-            parameters=[navsat_transform_config, {"use_sim_time": PythonExpression(["'", hardware_type, "' == 'simulated'"])}],
-            remappings=[('odometry/filtered', 'odometry/filtered/global'), ('imu', 'imu/data')],
+            parameters=[navsat_transform_config, {
+                "use_sim_time": PythonExpression(["'", hardware_type, "' == 'simulated'"]),
+                "use_odometry_yaw": PythonExpression(["'", hardware_type, "' == 'simulated'"]),
+            }],
+            remappings=[('odometry/filtered', 'odometry/filtered/global'), ('imu', '/gps/absolute_heading_imu')],
             condition=IfCondition(PythonExpression(["'", map_type, "' == 'gps'"]))
         )],
     ))
+    gps_heading_gate = Node(
+        package="imprimis_navigation",
+        executable="gps_heading_gate",
+        parameters=[{"start_automatically": False}],
+        output='screen',
+        condition=IfCondition(PythonExpression(["'", map_type, "' == 'gps' and '", hardware_type, "' == 'real'"]))
+    )
     global_ekf = RegisterEventHandler(OnProcessExit(
         target_action=wait_for_odom_tf,
         on_exit=[Node(
@@ -234,6 +246,7 @@ def generate_launch_description():
 
         # If map_type is gps
         navsat_transform,
+        gps_heading_gate,
         global_ekf,
 
         # If map_type is fake
