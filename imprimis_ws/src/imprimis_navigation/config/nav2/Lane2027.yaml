@@ -574,26 +574,50 @@ global_costmap:
       # ======================= LANE: lane and pothole layers =======================
       # White tape seen by the cameras (lane_projection, /perception/lane_points) in its own
       # ObstacleLayer, NOT in stvl_layer: the Velodyne frustum clearing there erases lane voxels the
-      # camera has just passed (P0 study). This layer clears only along rays from the camera to the
-      # tape it sees now, so lines beside the robot that the camera can no longer see stay marked.
+      # camera has just passed (P0 study). lane_points and lane_memory (the last 1 s of lanes still in
+      # view) only mark. lane_clear is a fan of rays over the camera's view of the ground, 1.4-3.5 m,
+      # stopping short of LiDAR obstacles, so lanes the camera no longer sees there are wiped each
+      # frame. Lines beside the robot, out of view, stay marked.
       # Height window: lane_projection publishes ground points (output_height 0.0), about -0.12 m in
       # odom on the robot and 0.0 on the tripod; -0.3 .. 0.1 keeps both.
       lane_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: lane_points
+        observation_sources: lane_points lane_memory lane_clear
         max_obstacle_height: 0.1
         min_obstacle_height: -0.3
         lane_points:
           topic: /perception/lane_points
           data_type: "PointCloud2"
-          sensor_frame: d435i_color_optical_frame # clearing rays start at the camera (camera_name:=d435i)
-          clearing: True
+          clearing: False
           marking: True
           max_obstacle_height: 0.1
           min_obstacle_height: -0.3
           raytrace_max_range: 6.0
           raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.0
+        lane_memory:
+          topic: /perception/lane_memory
+          data_type: "PointCloud2"
+          clearing: False
+          marking: True
+          max_obstacle_height: 0.1
+          min_obstacle_height: -0.3
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.0
+        lane_clear:
+          topic: /perception/lane_clear
+          data_type: "PointCloud2"
+          # no sensor_frame: each cloud is in its camera's frame, so the rays start at that camera.
+          # Each camera sends its own cloud; keep them 0.3 s so every camera's view is cleared.
+          observation_persistence: 0.3 # = lane_projection clear_persistence
+          clearing: True
+          marking: False
+          max_obstacle_height: 0.1
+          min_obstacle_height: -0.3
+          raytrace_max_range: 6.0
+          raytrace_min_range: 1.4 # = lane_projection clear_min_range
           obstacle_max_range: 6.0
           obstacle_min_range: 0.0
 
@@ -876,26 +900,50 @@ local_costmap:
       # ======================= LANE: lane and pothole layers =======================
       # White tape seen by the cameras (lane_projection, /perception/lane_points) in its own
       # ObstacleLayer, NOT in stvl_layer: the Velodyne frustum clearing there erases lane voxels the
-      # camera has just passed (P0 study). This layer clears only along rays from the camera to the
-      # tape it sees now, so lines beside the robot that the camera can no longer see stay marked.
+      # camera has just passed (P0 study). lane_points and lane_memory (the last 1 s of lanes still in
+      # view) only mark. lane_clear is a fan of rays over the camera's view of the ground, 1.4-3.5 m,
+      # stopping short of LiDAR obstacles, so lanes the camera no longer sees there are wiped each
+      # frame. Lines beside the robot, out of view, stay marked.
       # Height window: lane_projection publishes ground points (output_height 0.0), about -0.12 m in
       # odom on the robot and 0.0 on the tripod; -0.3 .. 0.1 keeps both.
       lane_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: lane_points
+        observation_sources: lane_points lane_memory lane_clear
         max_obstacle_height: 0.1
         min_obstacle_height: -0.3
         lane_points:
           topic: /perception/lane_points
           data_type: "PointCloud2"
-          sensor_frame: d435i_color_optical_frame # clearing rays start at the camera (camera_name:=d435i)
-          clearing: True
+          clearing: False
           marking: True
           max_obstacle_height: 0.1
           min_obstacle_height: -0.3
           raytrace_max_range: 6.0
           raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.0
+        lane_memory:
+          topic: /perception/lane_memory
+          data_type: "PointCloud2"
+          clearing: False
+          marking: True
+          max_obstacle_height: 0.1
+          min_obstacle_height: -0.3
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.0
+        lane_clear:
+          topic: /perception/lane_clear
+          data_type: "PointCloud2"
+          # no sensor_frame: each cloud is in its camera's frame, so the rays start at that camera.
+          # Each camera sends its own cloud; keep them 0.3 s so every camera's view is cleared.
+          observation_persistence: 0.3 # = lane_projection clear_persistence
+          clearing: True
+          marking: False
+          max_obstacle_height: 0.1
+          min_obstacle_height: -0.3
+          raytrace_max_range: 6.0
+          raytrace_min_range: 1.4 # = lane_projection clear_min_range
           obstacle_max_range: 6.0
           obstacle_min_range: 0.0
 

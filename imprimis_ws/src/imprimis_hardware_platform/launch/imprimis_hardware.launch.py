@@ -81,23 +81,7 @@ def generate_launch_description():
         )
     )
 
-    declared_arguments.append(
-        DeclareLaunchArgument(
-            "use_rtk",
-            default_value="true",
-            choices=("true", "false"),
-            description="Choose whether to use RTK-enabled GPS.",
-        )
-    )
-    declared_arguments.append(
-        DeclareLaunchArgument(
-            "use_cams",
-            default_value="false",
-            choices=("true", "false"),
-            description="Whether or not to start all the cameras IRL."
-        )
-    )
-    
+
     use_controller = LaunchConfiguration("use_controller")
     publish_odom_tf = LaunchConfiguration("publish_odom_tf")
     lidar_rpm = LaunchConfiguration("lidar_rpm")
@@ -106,8 +90,6 @@ def generate_launch_description():
     cold_start = LaunchConfiguration("cold_start")
     use_imu = LaunchConfiguration("use_imu")
     ui_type = LaunchConfiguration("ui_type")
-    use_rtk = LaunchConfiguration("use_rtk")
-    use_cams = LaunchConfiguration("use_cams")
 
 
     # Get package directories from the workspace source folder
@@ -216,29 +198,6 @@ def generate_launch_description():
         parameters=[{"use_sim_time": False}],
         condition=IfCondition(use_lidar)
     )
-
-    # Camera driver
-    cam_node = GroupAction(
-        [
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('realsense2_camera'), 'launch', 'rs_launch.py'])]),
-                launch_arguments={
-                    'pointcloud.enable': 'true',
-                    'rgb_camera.color_profile': '1280,720,15',
-                    'depth_module.depth_profile': '848,480,15',
-                    #'diagnostics_period': '1.0',
-                    #'log_level': 'error',
-                    #'camera_namespace': 'cameras',
-                    #'camera_name': 'd455',
-                    #'serial_no': '_234322304110',
-                    #'device_type': 'd455'
-                }.items(),
-            )
-        ],
-        condition=IfCondition(use_cams),
-        scoped=True,
-        forwarding=False,
-    )
     
     # IMU driver, after a delay
     imu_launch_include = IncludeLaunchDescription(
@@ -254,7 +213,7 @@ def generate_launch_description():
     gps_launch_include = IncludeLaunchDescription(
         PythonLaunchDescriptionSource([PathJoinSubstitution([FindPackageShare('imprimis_hardware_platform'), 'launch', 'ublox_f9r_rover.launch.py'])]),
         launch_arguments={
-            "use_rtk": use_rtk,
+            "use_rtk": "true",
             "cold_start": cold_start,
             "start_rosbridge": "false",
             "log_level": "WARN"
@@ -311,7 +270,6 @@ def generate_launch_description():
         rviz_node,
         rosbridge_launch_include,
         foxglove_launch_include,
-        cam_node
     ]
 
     return LaunchDescription(declared_arguments + things_to_launch)

@@ -101,7 +101,7 @@
         <horizontal>
           <noise type="gaussian">
             <mean>0</mean>
-            <stddev>0.0e-6</stddev> <!-- 3.0e-6 -->
+            <stddev>0.0e0</stddev> <!-- 3.0e-6 -->
           </noise>
         </horizontal>
       </position_sensing>

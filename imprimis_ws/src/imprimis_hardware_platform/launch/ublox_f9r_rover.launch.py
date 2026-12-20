@@ -40,8 +40,8 @@ from launch_ros.descriptions import ComposableNode
 NTRIP_HOST = 'truertk.pointonenav.com'
 NTRIP_PORT = 2101
 NTRIP_MOUNTPOINT = 'AUTO'
-NTRIP_USERNAME = 'frvrgfugpj'
-NTRIP_PASSWORD = 'q5j9bkf8g6'
+NTRIP_USERNAME = 'xzwqf6gzvs'
+NTRIP_PASSWORD = 'qwh5g87qe2'
 NTRIP_SSL = False              # 2101 is plain NTRIP; Point One's TLS port is 2102
 
 # ---------------------------------------------------------------- topics
@@ -117,7 +117,7 @@ def generate_launch_description():
   )
   # Off by default: the robot's hardware/sim bringup already runs rosbridge.
   start_rosbridge_arg = DeclareLaunchArgument(
-    'start_rosbridge', default_value=TextSubstitution(text='false'),
+    'start_rosbridge', default_value=TextSubstitution(text='true'),
     description='Start rosbridge_server (websocket) for the GPS panel'
   )
   cold_start_arg = DeclareLaunchArgument(

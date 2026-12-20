@@ -29,9 +29,8 @@ def generate_launch_description():
     )
     declared_arguments.append(
         DeclareLaunchArgument(
-            "nav_mode",
-            default_value="outdoor",
-            choices=("indoor", "outdoor", "fake"),
+            "nave_mode",
+            default_value="fake",
             description="If indoor mode, the map frame is generated from SLAM. If outdoor mode, the map frame is generated from fusing local odom with GPS. If fake, the map frame is exactly the same as the odom frame."
         )
     )
@@ -99,21 +98,6 @@ def generate_launch_description():
             description="Start the Nav2 behavior server so the robot can back up when it is stuck. Needs a nav2_params file with a behavior_server section (Course2027, FullFootprint).",
         )
     )
-    declared_arguments.append(
-        DeclareLaunchArgument(
-            "use_rtk",
-            default_value="true",
-            description="If using the GPS, whether or not to use RTK corrections. Requires an internet connection.",
-        )
-    )
-    declared_arguments.append(
-        DeclareLaunchArgument(
-            "use_cams",
-            default_value="false",
-            choices=("true", "false"),
-            description="Whether or not to start hardware cameras, only applies IRL.",
-        )
-    )
 
     
     hardware_type = LaunchConfiguration("hardware_type")
@@ -122,12 +106,10 @@ def generate_launch_description():
     disable_local_EKF = LaunchConfiguration("disable_local_ekf")
     nav2_params = LaunchConfiguration("nav2_params")
     world = LaunchConfiguration("world")
-    nav_mode = LaunchConfiguration("nav_mode")
+    nave_mode = LaunchConfiguration("nave_mode")
     show_sim = LaunchConfiguration("show_sim")
     ui_type = LaunchConfiguration("ui_type")
     use_lidar = LaunchConfiguration("use_lidar")
-    use_rtk = LaunchConfiguration("use_rtk")
-    use_cams = LaunchConfiguration("use_cams")
 
     nav_config_src_dir = PathJoinSubstitution([FindPackageShare("imprimis_navigation"), '../../../../src/imprimis_navigation/config'])
     # hardware and localization (real or simulated)
@@ -139,15 +121,13 @@ def generate_launch_description():
             "disable_local_EKF": disable_local_EKF,
             "world": world,
             "map_type": PythonExpression([
-                "'lidar' if '", nav_mode, "' == 'indoor' else ",
-                "'fake' if '", nav_mode, "' == 'fake' else ",
+                "'lidar' if '", nave_mode, "' == 'indoor' else ",
+                "'fake' if '", nave_mode, "' == 'fake' else ",
                 "'gps'",
             ]),
             "show_sim": show_sim,
             "ui_type": ui_type,
             'use_lidar': use_lidar,
-            'use_rtk': use_rtk,
-            'use_cams': use_cams
         }.items(),
     )
 
@@ -185,7 +165,7 @@ def generate_launch_description():
             package="imprimis_navigation",
             executable="map_goal_to_odom",
             name="map_goal_to_odom",
-            parameters=[map_goal_to_odom_params, {"use_sim_time": PythonExpression(["'", hardware_type, "' == 'simulated'"]), "useGps": PythonExpression(["'", nav_mode, "' == 'outdoor'"])}]
+            parameters=[map_goal_to_odom_params, {"use_sim_time": PythonExpression(["'", hardware_type, "' == 'simulated'"]), "useGps": PythonExpression(["'", nave_mode, "' == 'outdoor'"])}]
         )]
     ))
     return LaunchDescription(declared_arguments + [
