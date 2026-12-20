@@ -187,7 +187,7 @@ Visualization Manager:
         front_link:
           Value: false
         gps_link:
-          Value: false
+          Value: true
         imu_link:
           Value: false
         left_wheel:
@@ -197,9 +197,9 @@ Visualization Manager:
         lidar_pole:
           Value: false
         map:
-          Value: false
+          Value: true
         odom:
-          Value: false
+          Value: true
         right_wheel:
           Value: false
         top_section:
@@ -212,33 +212,34 @@ Visualization Manager:
       Show Axes: true
       Show Names: true
       Tree:
+        base_link:
+          base_footprint:
+            {}
+          chassis:
+            caster_left:
+              {}
+            caster_right:
+              {}
+            front_bottom_screw_frame:
+              front_link:
+                {}
+            top_section:
+              lidar_pole:
+                lidar_model_link:
+                  velodyne:
+                    {}
+          gps_link:
+            {}
+          imu_link:
+            {}
+          left_wheel:
+            {}
+          right_wheel:
+            {}
         map:
           {}
         odom:
-          base_link:
-            base_footprint:
-              {}
-            chassis:
-              caster_left:
-                {}
-              caster_right:
-                {}
-              front_bottom_screw_frame:
-                front_link:
-                  {}
-              top_section:
-                lidar_pole:
-                  lidar_model_link:
-                    velodyne:
-                      {}
-            gps_link:
-              {}
-            imu_link:
-              {}
-            left_wheel:
-              {}
-            right_wheel:
-              {}
+          {}
       Update Interval: 0
       Value: true
     - Alpha: 0.20000000298023224
@@ -544,26 +545,26 @@ Visualization Manager:
   Value: true
   Views:
     Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 2.756779909133911
+      Class: rviz_default_plugins/ThirdPersonFollower
+      Distance: 10
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: -0.10535278916358948
-        Y: 0.15048697590827942
-        Z: -0.0062253475189208984
-      Focal Shape Fixed Size: true
+        X: 0
+        Y: 0
+        Z: 0
+      Focal Shape Fixed Size: false
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 1.3797607421875
-      Target Frame: odom
-      Value: Orbit (rviz_default_plugins)
-      Yaw: 1.0054640769958496
+      Pitch: 0.8453981280326843
+      Target Frame: base_link
+      Value: ThirdPersonFollower (rviz_default_plugins)
+      Yaw: 3.3154053688049316
     Saved: ~
 Window Geometry:
   Displays:

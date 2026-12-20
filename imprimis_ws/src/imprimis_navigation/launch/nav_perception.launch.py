@@ -24,7 +24,7 @@ def generate_launch_description():
         DeclareLaunchArgument("exit_when_done", default_value="false", choices=("true", "false")),
         DeclareLaunchArgument("top_speed", default_value="1.0", description="Speed on clear stretches, m/s. 2.1 is 4.7 mph; the IGVC limit of 5 mph is 2.235."),
         DeclareLaunchArgument("hardware_type", default_value="real", description="Wheter to use real hardware or simulation w/ a control GUI."),
-        DeclareLaunchArgument("nav_mode", default_value="outdoor", description="Outdoor or indoor mode."),
+        DeclareLaunchArgument("nave_mode", default_value="outdoor", description="Outdoor or indoor mode."),
         DeclareLaunchArgument("do_lanedetection", default_value="true", description="Passed to course_perception")
     ]
     world = LaunchConfiguration("world")
@@ -38,8 +38,7 @@ def generate_launch_description():
             "show_sim": LaunchConfiguration("show_sim"),
             "ui_type": LaunchConfiguration("ui_type"),
             "use_recoveries": "true",
-            "nav_mode": LaunchConfiguration("nav_mode"),
-            "use_cams": LaunchConfiguration("do_lanedetection")
+            "nave_mode": LaunchConfiguration("nave_mode"),
         }.items(),
     )
 
